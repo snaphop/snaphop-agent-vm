@@ -202,6 +202,9 @@ migration or rebuild step a user has to take.
 
 ### Changed
 
+- Pull requests and pushes to master are linted with golangci-lint 2.16.0.
+  The Go language version in the module stays 1.22, and the workflows still
+  run on Go 1.27.
 - A VM that joins Tailscale is named `<name>.agent` on the tailnet unless
   you set another name with `--tailscale-hostname`,
   `AGENT_VM_TAILSCALE_HOSTNAME`, or `[tailscale] hostname`. A name already
