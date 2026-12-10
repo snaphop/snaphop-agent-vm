@@ -202,9 +202,10 @@ RUN set -eu; \
 
 # The coding agents every guest comes up with.
 #
-# None of them is packaged by any distro. claude, opencode, pi and agy come
-# from mise's registry -- the names below resolve to each vendor's own release
-# archive; `agy` is aqua:google-antigravity/antigravity-cli -- so they are
+# None of them is packaged by any distro. claude, opencode, pi, agy and grok
+# come from mise's registry -- the names below resolve to each vendor's own
+# release archive. `agy` is aqua:google-antigravity/antigravity-cli. `grok`
+# is `mise use -g grok`. They are
 # versioned the same way the JDK below is: an account that needs another
 # release runs `mise use -g claude@<version>` for itself, where a root-owned
 # global npm prefix would have needed sudo. They are the vendors' native
@@ -227,7 +228,7 @@ RUN set -eu; \
     MISE_STATE_DIR=/etc/skel/.local/state/mise \
     MISE_CACHE_DIR=/tmp/mise-cache \
     MISE_MINIMUM_RELEASE_AGE=0s \
-      mise use --global --yes claude opencode pi agy; \
+      mise use --global --yes claude opencode pi agy grok; \
     rm -rf /tmp/mise-cache /usr/local/lib/mise/downloads
 
 # herdr, the terminal workspace manager a guest runs as a daemon.
@@ -328,12 +329,11 @@ RUN set -eu; \
       mise use --global --yes go@latest golangci-lint@latest; \
     rm -rf /tmp/mise-cache /usr/local/lib/mise/downloads
 
-# wrangler, Playwright, cf, and the Grok CLI: the npm packages in the image.
+# wrangler, Playwright, and cf: the npm packages in the image.
 #
 # None of them is packaged by any family and all are published only to npm, so
 # they come from mise's npm backend -- `npm:` names rather than the registry
-# names the agents use, because npm is the only place they exist. grok is
-# xAI's CLI (`npm:@xai-official/grok`); the package's bin is `grok`. They are
+# names the agents use, because npm is the only place they exist. They are
 # installed here, with everything else mise manages, so that they are in the
 # shared store before the build runs `playwright install chromium` a few steps
 # later. What each is for, and the environment each needs, is
@@ -345,7 +345,7 @@ RUN set -eu; \
            MISE_CACHE_DIR=/tmp/mise-cache \
            MISE_MINIMUM_RELEASE_AGE=0s; \
     export PATH="$(mise where node)/bin:$PATH"; \
-    mise use --global --yes npm:wrangler npm:playwright npm:cf npm:@xai-official/grok; \
+    mise use --global --yes npm:wrangler npm:playwright npm:cf; \
     rm -rf /tmp/mise-cache /tmp/fslock /usr/local/lib/mise/downloads
 
 # /tmp/fslock is where mise's npm backend takes the lock it holds while it

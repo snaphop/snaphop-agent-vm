@@ -267,6 +267,8 @@ func TestUpdate_UpdatesTheToolingTheDistroDoesNotPackage(t *testing.T) {
 		"sudo -n sed -i -e s/^MISE_MINIMUM_RELEASE_AGE=0$/MISE_MINIMUM_RELEASE_AGE=0s/ -- /etc/environment",
 		"sudo -n mkdir -p -- /root/.cache/mise-tmp",
 		"sudo -n env HOME=/root TMPDIR=/root/.cache/mise-tmp MISE_MINIMUM_RELEASE_AGE=0s mise self-update --yes",
+		"sudo -n env HOME=/root TMPDIR=/root/.cache/mise-tmp MISE_MINIMUM_RELEASE_AGE=0s mise unuse --global --yes npm:@xai-official/grok",
+		"sudo -n env HOME=/root TMPDIR=/root/.cache/mise-tmp MISE_MINIMUM_RELEASE_AGE=0s mise use --global --yes grok",
 		"sudo -n env HOME=/root TMPDIR=/root/.cache/mise-tmp MISE_MINIMUM_RELEASE_AGE=0s mise upgrade --yes",
 		// Root's upgrade owns the selector symlinks it rewrites. The guest
 		// user's upgrade removes one it needs to retarget, and a sticky store
@@ -276,6 +278,8 @@ func TestUpdate_UpdatesTheToolingTheDistroDoesNotPackage(t *testing.T) {
 		// copy and this account's copy are separate installations. The release
 		// age is named here too: an image built before /etc/environment carried
 		// it would otherwise skip a release for a day.
+		"env MISE_MINIMUM_RELEASE_AGE=0s mise unuse --global --yes npm:@xai-official/grok",
+		"env MISE_MINIMUM_RELEASE_AGE=0s mise use --global --yes grok",
 		"env MISE_MINIMUM_RELEASE_AGE=0s mise upgrade --yes",
 		"sudo -n env CODEX_HOME=/usr/local/lib/codex codex update",
 		"sudo -n env RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo rustup update",

@@ -246,6 +246,37 @@ const rootMiseTmpDir = "/root/.cache/mise-tmp"
 // newest release.
 const miseMinimumReleaseAge = "MISE_MINIMUM_RELEASE_AGE=0s"
 
+// npmGrokPackage is the request an earlier image recorded for the Grok CLI.
+// mise's `grok` tool is the unified build; this package is the other one.
+const npmGrokPackage = "npm:@xai-official/grok"
+
+// grokSourceSteps points one account at mise's grok tool and drops the npm
+// package when that account still requests it. root selects the environment
+// root's other mise steps use. The argv is copied per step so the two
+// commands do not share a backing array.
+func grokSourceSteps(account string, root bool) []UpdateStep {
+	env := []string{"env", miseMinimumReleaseAge}
+	if root {
+		env = []string{"env", "HOME=/root", "TMPDIR=" + rootMiseTmpDir, miseMinimumReleaseAge}
+	}
+	unuse := append(append([]string{}, env...), "mise", "unuse", "--global", "--yes", npmGrokPackage)
+	use := append(append([]string{}, env...), "mise", "use", "--global", "--yes", "grok")
+	return []UpdateStep{
+		{
+			Name:     "removing the npm grok package from " + account,
+			Root:     root,
+			Requires: "mise",
+			Argv:     unuse,
+		},
+		{
+			Name:     "installing grok for " + account,
+			Root:     root,
+			Requires: "mise",
+			Argv:     use,
+		},
+	}
+}
+
 // bareMiseReleaseAgeLine is the /etc/environment entry written before mise
 // started rejecting a bare 0. The rewrite matches that line and no other, so
 // a second update does not turn 0s into 0ss.
@@ -269,8 +300,9 @@ const miseReleaseAgeFile = "/etc/environment"
 //
 // Not covered: the Playwright browser downloads, which are refreshed by
 // `playwright install` rather than by upgrading a package. agy and grok are
-// covered: both are mise installs, so `mise upgrade` moves them with the
-// other tools in the shared store.
+// covered. agy moves with `mise upgrade`. grok is switched onto mise's
+// `grok` tool first, so an image that still requests the npm package does
+// not keep upgrading that package.
 func ToolingUpdate(user string) []UpdateStep {
 	steps := []UpdateStep{
 		// An image built with the first form of this setting has a bare 0 in
@@ -318,13 +350,19 @@ func ToolingUpdate(user string) []UpdateStep {
 			Requires: "mise",
 			Argv:     []string{"env", "HOME=/root", "TMPDIR=" + rootMiseTmpDir, miseMinimumReleaseAge, "mise", "self-update", "--yes"},
 		},
-		{
-			Name:     "upgrading root's mise-managed tools",
-			Root:     true,
-			Requires: "mise",
-			Argv:     []string{"env", "HOME=/root", "TMPDIR=" + rootMiseTmpDir, miseMinimumReleaseAge, "mise", "upgrade", "--yes"},
-		},
 	}
+	// An image built while grok came from npm still records
+	// npm:@xai-official/grok. `mise upgrade` would keep moving that package.
+	// Drop the request, then `mise use -g grok`. `mise unuse` exits 0 when the
+	// npm request is already gone. Self-update runs first so this mise knows
+	// that tool. Each account records its own request.
+	steps = append(steps, grokSourceSteps("root", true)...)
+	steps = append(steps, UpdateStep{
+		Name:     "upgrading root's mise-managed tools",
+		Root:     true,
+		Requires: "mise",
+		Argv:     []string{"env", "HOME=/root", "TMPDIR=" + rootMiseTmpDir, miseMinimumReleaseAge, "mise", "upgrade", "--yes"},
+	})
 	if user != "root" {
 		// Root's upgrade just above rewrites the store's selector symlinks
 		// (latest, a version prefix such as temurin-25) and owns whatever it
@@ -350,7 +388,10 @@ func ToolingUpdate(user string) []UpdateStep {
 		})
 		// Unelevated on purpose: this bumps the account's own mise
 		// configuration, and running it through sudo would bump root's twice
-		// and leave this account on the versions the image shipped.
+		// and leave this account on the versions the image shipped. The grok
+		// switch follows the symlink hand-off: root's install owns the new
+		// selector links, and this account's `mise use` rewrites one.
+		steps = append(steps, grokSourceSteps(user, false)...)
 		steps = append(steps, UpdateStep{
 			Name:     "upgrading " + user + "'s mise-managed tools",
 			Requires: "mise",

@@ -16,8 +16,8 @@
 # supply a running system daemon wired into the distro's units: Docker and the
 # nested virtualization stack. Both blocks are copied from the full recipe.
 #
-# mise survives here for the tools nixpkgs does not package: pi, herdr and agy
-# from its registry, and grok from its npm backend. It installs no toolchain
+# mise survives here for the tools nixpkgs does not package: pi, herdr, agy
+# and grok from its registry, with `mise use -g grok`. It installs no toolchain
 # and no runtime. claude and opencode come from nixpkgs, and codex from
 # OpenAI's installer, exactly as they do in the full recipe.
 # TestNixContainerfiles_LeaveTheToolingToTheNixFile enforces the boundary.
@@ -302,17 +302,17 @@ RUN set -eu; \
 
 # mise, for the tools nixpkgs does not package.
 #
-# pi, herdr and agy come from mise's registry -- the names below resolve to
-# each vendor's own release binary; `agy` is aqua:google-antigravity/antigravity-cli
-# -- and grok comes from mise's npm backend (`npm:@xai-official/grok`), which
-# is the only place it is published. None of them is in nixpkgs. Removing mise
+# pi, herdr, agy and grok come from mise's registry -- the names below resolve
+# to each vendor's own release binary. `agy` is
+# aqua:google-antigravity/antigravity-cli. `grok` is `mise use -g grok`.
+# None of them is in nixpkgs. Removing mise
 # entirely would mean removing all four, and herdr is not optional: this image
 # starts a herdr server for every account at boot, so a guest without it would
 # come up with a failed unit every time.
 #
 # This is the whole of mise's role in a nix image. It installs no toolchain
-# and no runtime -- node, which the npm backend needs, comes from the nix
-# profile already linked into /usr/local/bin -- so the "which copy of Go am I
+# and no runtime -- node comes from the nix profile already linked into
+# /usr/local/bin -- so the "which copy of Go am I
 # running" ambiguity the nix variant exists to remove does not come back with
 # it.
 #
@@ -344,13 +344,14 @@ RUN set -eu; \
     MISE_CACHE_DIR=/tmp/mise-cache \
     MISE_MINIMUM_RELEASE_AGE=0s \
       PATH="/usr/local/bin:${PATH}" \
-      mise use --global --yes pi herdr agy npm:@xai-official/grok; \
+      mise use --global --yes pi herdr agy grok; \
     rm -rf /tmp/mise-cache /tmp/fslock /usr/local/lib/mise/downloads
 
 # /tmp/fslock is where mise's npm backend takes the lock it holds while it
 # installs a package, and the directory belongs to whichever account created it
-# first, at mode 0755. The grok install above uses that backend, and so do
-# `agent-vm update` and any `mise use -g npm:<package>` an agent runs later:
+# first, at mode 0755. A later `mise use -g npm:<package>` an agent runs
+# takes the same lock, and so does `agent-vm update` when a tool still comes
+# from that backend:
 # without this rule the first one to run as root locks every other account out
 # with "failed to acquire project lock: Permission denied". The rule recreates
 # the directory at every boot with /tmp's own permissions.
