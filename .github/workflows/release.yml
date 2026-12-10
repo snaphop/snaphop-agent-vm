@@ -27,7 +27,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # Same toolchain as the verify workflow. golangci-lint v2.14 needs Go
+      # Same toolchain as the verify workflow. golangci-lint v2.16 needs Go
       # 1.26 or newer; go.mod still declares the 1.22 language version.
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -37,7 +37,7 @@ jobs:
       - name: Install golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v2.14.0
+          version: v2.16.0
           install-only: true
           verify: false
           skip-cache: true
