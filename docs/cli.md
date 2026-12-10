@@ -803,9 +803,9 @@ boot exactly as they do on a full image. `claude` and `opencode` come from
 nixpkgs, `codex` from OpenAI's installer, and `pi`, `herdr`, `agy` and `grok`
 from mise — which is what a nix image still installs outside the nix file,
 because nixpkgs packages none of them. `agy` is mise's registry name for the
-Antigravity CLI; `grok` is `npm:@xai-official/grok` on the Node runtime the
-nix profile already provides. mise installs no toolchain and no runtime, so
-there is never a question of which copy of Go or Node a guest is running.
+Antigravity CLI. `grok` is installed with `mise use -g grok`. mise installs no
+toolchain and no runtime, so there is never a question of which copy of Go or
+Node a guest is running.
 The nixpkgs pin does not cover these tools, Codex, the Nix installer, or
 the packages installed by the distro package manager.
 
@@ -981,21 +981,18 @@ moment it is reachable: `claude`, `codex`, `opencode`, `pi`, `agy`, and `grok`.
 Their versions are not pinned — they are whatever was current when the image
 was built. `agent-vm update` moves the mise-managed ones without a rebuild.
 
-`claude`, `opencode`, `pi`, and `agy` are installed with `mise` (`mise use -g
-claude opencode pi agy`), the same tool-version manager the JDK and Maven come
-from. Those registry names resolve to each vendor's own release archive; `agy`
-is the registry name for `aqua:google-antigravity/antigravity-cli`. The install
-lands in the shared `mise` store described below, and an account can still move
-an agent to another release with `mise use -g claude@<version>` without root.
-Each has a symlink in `/usr/local/bin` pointing at the `mise` binary — a shim,
-which resolves the version from the calling account's own configuration — so
+`claude`, `opencode`, `pi`, `agy`, and `grok` are installed with `mise`
+(`mise use -g claude opencode pi agy grok`), the same tool-version manager the
+JDK and Maven come from. Those registry names resolve to each vendor's own
+release archive. `agy` is the registry name for
+`aqua:google-antigravity/antigravity-cli`. `grok` is `mise use -g grok`.
+The install lands in the shared `mise`
+store described below, and an account can still move an agent to another
+release with `mise use -g claude@<version>` without root. Each has a symlink
+in `/usr/local/bin` pointing at the `mise` binary — a shim, which resolves the
+version from the calling account's own configuration — so
 `ssh <vm> claude -p '…'` finds the command even though an ssh command runs no
-login shell.
-
-`grok`, xAI's CLI, is installed the same way from npm (`mise use -g
-npm:@xai-official/grok`), which is the only place it is published, and has the
-same `/usr/local/bin` shim. The package's command is `grok`. It carries no
-credentials.
+login shell. `grok` carries no credentials.
 
 `codex` is installed by OpenAI's installer (`https://chatgpt.com/codex/install.sh`)
 rather than from npm or mise, because `codex remote-control` runs only against the
@@ -1064,7 +1061,6 @@ guest if you want the default behaviour back.
 `cf`, Cloudflare's newer CLI, is installed the same way
 (`mise use -g npm:cf`), on the same Node runtime, for the same reason: npm is
 the only place Cloudflare publishes it. It ships with no credentials either.
-`grok` is installed in that same npm step (`mise use -g npm:@xai-official/grok`).
 
 There is exactly one browser in the image: the Chromium build Playwright pins.
 Playwright will not drive a browser it did not install, so a distribution
@@ -1213,7 +1209,7 @@ key any more — so `node`, `npm`, and `npx` are versioned the way the JDK is an
 an account can move to another release with `mise use -g node@<version>`
 without `sudo`. Each of the three has a `/usr/local/bin` symlink so a
 non-interactive `ssh <vm> node script.js` finds it. `wrangler`, `playwright`,
-`cf`, and `grok` are the npm packages in the image, and all four are
+and `cf` are the npm packages in the image, and all three are
 installed through `mise`'s npm backend rather than with `npm install -g`.
 
 A build fails outright if the Node.js it ends up with is older than 22.19, checks
@@ -2163,8 +2159,10 @@ Then the rest of what a guest carries, in this order:
 | mise's release-age setting | `touch -- /etc/environment`, then `sed` rewrites a `MISE_MINIMUM_RELEASE_AGE=0` line to `0s` | root |
 | root's mise temporary directory | `mkdir -p -- /root/.cache/mise-tmp` | root |
 | `mise` itself | `mise self-update --yes`, which also refreshes its plugins, with `HOME=/root`, `TMPDIR=/root/.cache/mise-tmp`, and `MISE_MINIMUM_RELEASE_AGE=0s` | root |
+| root's Grok install | `mise unuse --global --yes npm:@xai-official/grok`, then `mise use --global --yes grok` (`mise use -g grok`), with `HOME=/root`, `TMPDIR=/root/.cache/mise-tmp`, and `MISE_MINIMUM_RELEASE_AGE=0s`. The first command removes the npm package an older image recorded; it does nothing when that request is already gone | root |
 | root's mise-managed tools | `mise upgrade --yes` with `HOME=/root`, `TMPDIR=/root/.cache/mise-tmp`, and `MISE_MINIMUM_RELEASE_AGE=0s` | root |
 | mise's runtime symlinks | `find /usr/local/lib/mise/installs -mindepth 2 -maxdepth 2 -type l -exec chown -h <guest user> {} +` | root |
+| the guest user's Grok install | the same `mise unuse` and `mise use` as root, with `MISE_MINIMUM_RELEASE_AGE=0s` | the guest user |
 | the guest user's mise-managed tools | `mise upgrade --yes` with `MISE_MINIMUM_RELEASE_AGE=0s` | the guest user |
 | `codex` | `codex update` with `CODEX_HOME=/usr/local/lib/codex` | root |
 | the Rust toolchain | `rustup update` with `RUSTUP_HOME=/usr/local/rustup` and `CARGO_HOME=/usr/local/cargo` | root |
@@ -2173,8 +2171,8 @@ Then the rest of what a guest carries, in this order:
 
 `mise upgrade` covers everything `mise` manages in that account: `node`, the
 `claude`, `opencode` and `pi` agents, `herdr`, `java` and `maven`, `go` and
-`golangci-lint`, `agy`, and the npm-backed `wrangler`, `playwright`, `cf` and
-`grok`. It is run
+`golangci-lint`, `agy`, `grok`, and the npm-backed `wrangler`, `playwright`
+and `cf`. It is run
 for both accounts because `mise`'s configuration is per account — the installs
 are in one shared store, but which version each account uses is recorded under
 its own home, and both accounts are in use. The second run is cheap: whatever

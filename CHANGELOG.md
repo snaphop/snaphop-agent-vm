@@ -202,6 +202,13 @@ migration or rebuild step a user has to take.
 
 ### Changed
 
+- Full and nix images install the Grok CLI with `mise use -g grok` (written
+  `mise use --global --yes grok` in the image build, alongside the other
+  registry agents). `agent-vm update` runs that same request for root and the
+  guest user, and removes an `npm:@xai-official/grok` request when one is
+  recorded, before `mise upgrade`.
+  A guest already running picks this up from `agent-vm update`. A cached image
+  picks it up from `agent-vm image build <distro> --force` (and `<distro>-nix`).
 - Pull requests and pushes to master are linted with golangci-lint 2.16.0.
   The Go language version in the module stays 1.22, and the workflows still
   run on Go 1.27.

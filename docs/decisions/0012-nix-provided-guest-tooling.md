@@ -83,14 +83,13 @@ Three deliberate exceptions, documented in the recipes:
   recipe. `codex remote-control` runs only against the standalone package that
   installer lays down.
 - **mise survives for the tools nixpkgs does not package: `pi`, `herdr`,
-  `agy`, and `grok`.** `pi`, `herdr` and `agy` come from its registry (`agy`
-  resolves to `aqua:google-antigravity/antigravity-cli`); `grok` comes from
-  its npm backend (`npm:@xai-official/grok`), which is the only place that
-  package is published. herdr is not optional: the image starts a server for
-  every account at boot, so an image without it would come up with a failed
-  unit every time. mise installs no toolchain and no runtime — node, which
-  the npm backend needs, comes from the nix profile — so the "which copy of
-  Go am I running" ambiguity this variant removes does not come back with it.
+  `agy`, and `grok`.** All four come from its registry. `agy` resolves to
+  `aqua:google-antigravity/antigravity-cli`. `grok` is `mise use -g grok`.
+  herdr is not optional: the image
+  starts a server for every account at boot, so an image without it would
+  come up with a failed unit every time. mise installs no toolchain and no
+  runtime — node comes from the nix profile — so the "which copy of Go am I
+  running" ambiguity this variant removes does not come back with it.
   `TestNixContainerfiles_LeaveTheToolingToTheNixFile` enforces that the list
   is exactly those four.
 

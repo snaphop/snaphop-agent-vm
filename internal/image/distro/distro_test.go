@@ -115,20 +115,77 @@ func TestToolingUpdate_UpgradesBothAccountsMiseInstallations(t *testing.T) {
 	t.Parallel()
 	steps := ToolingUpdate("agent")
 
-	var perUser []UpdateStep
+	var perUser []string
 	for _, step := range steps {
 		if !step.Root {
-			perUser = append(perUser, step)
+			perUser = append(perUser, strings.Join(step.Argv, " "))
+			if !strings.Contains(step.Name, "agent") {
+				t.Errorf("the step name should say whose tools it changes: %q", step.Name)
+			}
 		}
 	}
-	if len(perUser) != 1 {
-		t.Fatalf("want exactly one unelevated step, the guest user's own mise: %+v", perUser)
+	want := []string{
+		"env " + miseMinimumReleaseAge + " mise unuse --global --yes " + npmGrokPackage,
+		"env " + miseMinimumReleaseAge + " mise use --global --yes grok",
+		"env " + miseMinimumReleaseAge + " mise upgrade --yes",
 	}
-	if got := strings.Join(perUser[0].Argv, " "); got != "env "+miseMinimumReleaseAge+" mise upgrade --yes" {
-		t.Errorf("the guest user's step = %q, want mise upgrade --yes with the release-age cutoff off", got)
+	if !reflect.DeepEqual(perUser, want) {
+		t.Errorf("unelevated steps = %q, want %q", perUser, want)
 	}
-	if !strings.Contains(perUser[0].Name, "agent") {
-		t.Errorf("the step name should say whose tools it upgrades: %q", perUser[0].Name)
+}
+
+// TestToolingUpdate_InstallsGrokFromTheUnifiedFeed covers an image that
+// recorded npm:@xai-official/grok. Upgrade would keep moving that package, so
+// each account drops it and requests mise's grok tool after mise itself is
+// current and, for the guest user, after the selector links are handed over.
+func TestToolingUpdate_InstallsGrokFromTheUnifiedFeed(t *testing.T) {
+	t.Parallel()
+	steps := ToolingUpdate("agent")
+	index := map[string]int{}
+	for i, step := range steps {
+		index[strings.Join(step.Argv, " ")] = i
+		if !strings.Contains(strings.Join(step.Argv, " "), "grok") {
+			continue
+		}
+		if step.Requires != "mise" {
+			t.Errorf("%q runs in a guest with no mise; Requires = %q", step.Name, step.Requires)
+		}
+	}
+	at := func(argv string) int {
+		t.Helper()
+		i, ok := index[argv]
+		if !ok {
+			t.Fatalf("update has no step %q", argv)
+		}
+		return i
+	}
+	rootEnv := "env HOME=/root TMPDIR=" + rootMiseTmpDir + " " + miseMinimumReleaseAge
+	userEnv := "env " + miseMinimumReleaseAge
+	self := at(rootEnv + " mise self-update --yes")
+	rootUnuse := at(rootEnv + " mise unuse --global --yes " + npmGrokPackage)
+	rootUse := at(rootEnv + " mise use --global --yes grok")
+	rootUpgrade := at(rootEnv + " mise upgrade --yes")
+	userUnuse := at(userEnv + " mise unuse --global --yes " + npmGrokPackage)
+	userUse := at(userEnv + " mise use --global --yes grok")
+	userUpgrade := at(userEnv + " mise upgrade --yes")
+	handoff := -1
+	for i, step := range steps {
+		if strings.HasPrefix(strings.Join(step.Argv, " "), "find "+miseStore+"/installs ") {
+			handoff = i
+		}
+	}
+	order := []int{self, rootUnuse, rootUse, rootUpgrade, handoff, userUnuse, userUse, userUpgrade}
+	for i := 1; i < len(order); i++ {
+		if order[i-1] < 0 || order[i] < 0 || order[i-1] > order[i] {
+			t.Fatalf("grok switch order = %v, want self-update, root unuse, root use, root upgrade, handoff, user unuse, user use, user upgrade", order)
+		}
+	}
+
+	for _, step := range ToolingUpdate("root") {
+		joined := strings.Join(step.Argv, " ")
+		if strings.Contains(joined, "grok") && !step.Root {
+			t.Errorf("a root guest has a separate grok step: %+v", step)
+		}
 	}
 }
 

@@ -447,9 +447,9 @@ func TestTmuxConfig_IsShippedInTheBuildContext(t *testing.T) {
 // miseAgents are the coding agents installed with mise's registry, by the name
 // each recipe asks for. codex is absent because it has no mise package: it
 // comes from OpenAI's installer, which is the only thing that produces the
-// standalone package `codex remote-control` requires. grok is absent here
-// because it is an npm package, installed with the other npm tools.
-var miseAgents = []string{"claude", "opencode", "pi", "agy"}
+// standalone package `codex remote-control` requires. grok is mise's registry
+// tool for the unified build, not the npm package.
+var miseAgents = []string{"claude", "opencode", "pi", "agy", "grok"}
 
 // miseShims are every command installed with mise that a guest has to be able
 // to run without a login shell, in the order the recipes link them.
@@ -497,8 +497,8 @@ func TestContainerfiles_InstallTheCodingAgents(t *testing.T) {
 		}
 		recipe := string(contents)
 
-		// Node is no longer what the agents run on -- all five are native
-		// binaries -- but wrangler and Playwright are still npm installs,
+		// Node is no longer what the agents run on -- the mise-installed agents
+		// are native binaries -- but wrangler and Playwright are still npm installs,
 		// and a guest handed a JavaScript repository needs a runtime. It is
 		// mise's node, like every other toolchain here, rather than a distro
 		// package or a third-party repository.
@@ -507,6 +507,9 @@ func TestContainerfiles_InstallTheCodingAgents(t *testing.T) {
 		}
 		if !strings.Contains(recipe, "mise use --global --yes "+strings.Join(miseAgents, " ")) {
 			t.Errorf("%s does not install %v with mise; guests built from it will be missing an agent docs/cli.md promises", d.Containerfile, miseAgents)
+		}
+		if strings.Contains(recipe, "npm:@xai-official/grok") {
+			t.Errorf("%s installs grok from npm; mise's grok tool downloads the unified build", d.Containerfile)
 		}
 		// A mise install reaches a login shell through the shims, but
 		// `ssh <vm> claude -p ...` runs no login shell, so each command also
@@ -1035,10 +1038,10 @@ func TestContainerfiles_InstallTheDevTooling(t *testing.T) {
 			t.Errorf("%s does not install tea from Gitea's release server; only Arch packages it, and on Ubuntu the name belongs to an unrelated text editor", d.Containerfile)
 		}
 
-		// Playwright, wrangler, cf and grok are published only to npm, so they
+		// Playwright, wrangler and cf are published only to npm, so they
 		// are the one place mise's npm backend is used.
-		if !strings.Contains(recipe, "mise use --global --yes npm:wrangler npm:playwright npm:cf npm:@xai-official/grok") {
-			t.Errorf("%s does not install wrangler, Playwright, cf and grok with mise", d.Containerfile)
+		if !strings.Contains(recipe, "mise use --global --yes npm:wrangler npm:playwright npm:cf;") {
+			t.Errorf("%s does not install wrangler, Playwright and cf with mise", d.Containerfile)
 		}
 		if !strings.Contains(recipe, "playwright install") || !strings.Contains(recipe, "chromium") {
 			t.Errorf("%s does not install a Chromium for Playwright to drive", d.Containerfile)
@@ -2111,14 +2114,14 @@ func TestNixContainerfiles_InstallTheToolingFromNix(t *testing.T) {
 
 // TestNixContainerfiles_LeaveTheToolingToTheNixFile guards the boundary the
 // variant exists to draw. mise survives in a nix image for the tools nixpkgs
-// does not package: pi, herdr and agy from its registry, and grok from its
-// npm backend. herdr is not optional, because the image starts a server for
+// does not package: pi, herdr, agy and grok from its registry. grok is the
+// unified build. herdr is not optional, because the image starts a server for
 // every account at boot. Anything else installed through mise would give the
 // image two sources for the same tool and no way to say which one a guest is
 // running, which is the ambiguity the nix variant removes.
 func TestNixContainerfiles_LeaveTheToolingToTheNixFile(t *testing.T) {
 	t.Parallel()
-	allowed := []string{"pi", "herdr", "agy", "npm:@xai-official/grok"}
+	allowed := []string{"pi", "herdr", "agy", "grok"}
 
 	for nixName, pair := range nixRecipes(t) {
 		full, nix := pair[0], pair[1]
