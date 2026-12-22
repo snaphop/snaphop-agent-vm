@@ -407,7 +407,7 @@ func TestCreate_RefusesALibvirtDomainItDoesNotOwn(t *testing.T) {
 func TestCreate_RollsBackEverythingAfterAFailure(t *testing.T) {
 	t.Parallel()
 	stateDir, keyPath := createEnv(t)
-	fake := createHost(t)
+	fake := ownedBy(createHost(t), stateDir, "agent-01")
 	// The domain is defined and started, and then a later step fails.
 	fake.RespondPrefix("virsh --connect qemu:///system dumpxml", hostexec.FakeResponse{
 		ExitCode: 1, Stderr: "error: failed to get domain 'agent-01'",
@@ -433,6 +433,61 @@ func TestCreate_RollsBackEverythingAfterAFailure(t *testing.T) {
 	// A failed create leaves no state directory behind.
 	if _, err := os.Stat(filepath.Join(stateDir, "vms", "agent-01")); !os.IsNotExist(err) {
 		t.Errorf("the VM state directory survived a failed create: %v", err)
+	}
+}
+
+func TestCreate_RollbackDoesNotUndefineADomainItDoesNotOwn(t *testing.T) {
+	t.Parallel()
+	stateDir, keyPath := createEnv(t)
+	fake := createHost(t)
+	definedByVirtInstall(fake, func() error {
+		return &hostexec.ToolError{Tool: "virt-install", ExitCode: 1, Stderr: "ERROR    Guest name 'agent-01' is already in use"}
+	})
+	// Another tool defined a domain of this name while the image was being
+	// looked up. Its disk is not this create's overlay.
+	fake.RespondPrefix("virsh --connect qemu:///system domblklist", hostexec.FakeResponse{
+		Stdout: " Target   Source\n-----------------------------\n vda      /var/lib/libvirt/images/other.qcow2\n\n",
+	})
+
+	code, _, stderr := cliRun(t, fake, stateDir, createArgs(keyPath)...)
+	if code != ExitCleanup {
+		t.Errorf("exit code = %d, want %d\n%s", code, ExitCleanup, stderr)
+	}
+	if fake.Ran("virsh --connect qemu:///system undefine agent-01") || fake.Ran("virsh --connect qemu:///system destroy agent-01") {
+		t.Errorf("rollback undefined a domain this create did not own:\n%s", strings.Join(fake.Argvs(), "\n"))
+	}
+	if !strings.Contains(stderr, "refusing to undefine") {
+		t.Errorf("the refusal should say the domain is not ours:\n%s", stderr)
+	}
+}
+
+func TestCreate_RefusesAnOverlaySymlinkThatLeavesTheStateDirectory(t *testing.T) {
+	t.Parallel()
+	stateDir, keyPath := createEnv(t)
+	dir := filepath.Join(stateDir, "vms", "agent-01")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	outside := filepath.Join(t.TempDir(), "outside.qcow2")
+	if err := os.Symlink(outside, filepath.Join(dir, state.OverlayFile)); err != nil {
+		t.Skipf("cannot create symlink: %v", err)
+	}
+
+	fake := createHost(t)
+	code, _, stderr := cliRun(t, fake, stateDir, createArgs(keyPath)...)
+	if code == ExitOK {
+		t.Fatal("create wrote an overlay through a symlink that leaves the state directory")
+	}
+	if !strings.Contains(stderr, "outside the state directory") {
+		t.Errorf("the refusal should name the escaping path:\n%s", stderr)
+	}
+	for _, argv := range fake.Argvs() {
+		if strings.HasPrefix(argv, "qemu-img create") {
+			t.Errorf("qemu-img must not run for an overlay that resolves outside the state directory:\n%s", strings.Join(fake.Argvs(), "\n"))
+		}
+	}
+	if _, err := os.Lstat(outside); err == nil {
+		t.Error("qemu-img followed the symlink and wrote outside the state directory")
 	}
 }
 
@@ -499,7 +554,7 @@ func assertRolledBack(t *testing.T, fake *hostexec.Fake, stateDir string, code i
 func TestCreate_RollsBackADomainVirtInstallDefinedBeforeFailing(t *testing.T) {
 	t.Parallel()
 	stateDir, keyPath := createEnv(t)
-	fake := createHost(t)
+	fake := ownedBy(createHost(t), stateDir, "agent-01")
 	definedByVirtInstall(fake, func() error {
 		return &hostexec.ToolError{Tool: "virt-install", ExitCode: 1, Stderr: "ERROR    internal error: process exited while connecting to monitor"}
 	})
@@ -514,7 +569,7 @@ func TestCreate_RollsBackADomainVirtInstallDefinedBeforeFailing(t *testing.T) {
 func TestCreate_InterruptedDuringVirtInstallStillRollsBack(t *testing.T) {
 	t.Parallel()
 	stateDir, keyPath := createEnv(t)
-	fake := createHost(t)
+	fake := ownedBy(createHost(t), stateDir, "agent-01")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	// Ctrl-C arrives while virt-install runs, after it has defined the domain.
@@ -530,7 +585,7 @@ func TestCreate_InterruptedDuringVirtInstallStillRollsBack(t *testing.T) {
 func TestCreate_InterruptedAfterTheDomainIsDefinedStillRollsBack(t *testing.T) {
 	t.Parallel()
 	stateDir, keyPath := createEnv(t)
-	fake := createHost(t)
+	fake := ownedBy(createHost(t), stateDir, "agent-01")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	// Ctrl-C arrives while the domain XML is being captured.
@@ -546,7 +601,7 @@ func TestCreate_InterruptedAfterTheDomainIsDefinedStillRollsBack(t *testing.T) {
 func TestCreate_ReportsADomainItCouldNotConfirmWasNeverDefined(t *testing.T) {
 	t.Parallel()
 	stateDir, keyPath := createEnv(t)
-	fake := createHost(t)
+	fake := ownedBy(createHost(t), stateDir, "agent-01")
 	definedByVirtInstall(fake, func() error {
 		return &hostexec.ToolError{Tool: "virt-install", ExitCode: 1, Stderr: "ERROR    lost the connection"}
 	})
@@ -566,7 +621,7 @@ func TestCreate_ReportsADomainItCouldNotConfirmWasNeverDefined(t *testing.T) {
 func TestCreate_ACleanupFailureExitsSevenWhateverStartedIt(t *testing.T) {
 	t.Parallel()
 	stateDir, keyPath := createEnv(t)
-	fake := createHost(t)
+	fake := ownedBy(createHost(t), stateDir, "agent-01")
 	// The step after virt-install times out, and undefining then fails.
 	fake.RespondPrefix("virsh --connect qemu:///system dumpxml", hostexec.FakeResponse{
 		Err: &hostexec.TimeoutError{Tool: "virsh"},
@@ -604,7 +659,7 @@ func TestCreate_AFailedBaseImageBuildLeavesNoVMDirectory(t *testing.T) {
 func TestCreate_ReportsHostStateItCouldNotCleanUp(t *testing.T) {
 	t.Parallel()
 	stateDir, keyPath := createEnv(t)
-	fake := createHost(t)
+	fake := ownedBy(createHost(t), stateDir, "agent-01")
 	fake.RespondPrefix("virsh --connect qemu:///system dumpxml", hostexec.FakeResponse{
 		ExitCode: 1, Stderr: "error: failed to get domain",
 	})

@@ -270,6 +270,30 @@ func TestMAC_ReadsTheFirstInterfaceFromARealDomiflistTable(t *testing.T) {
 	}
 }
 
+func TestMAC_RefusesADomainWithNoInterface(t *testing.T) {
+	t.Parallel()
+	fake := hostexec.NewFake()
+	fake.Respond("virsh --connect "+uri+" domiflist agent-01", hostexec.FakeResponse{
+		Stdout: " Interface   Type      Source    Model   MAC\n------------------------------------------------------------\n",
+	})
+
+	if _, err := manager(fake).MAC(context.Background(), "agent-01"); err == nil {
+		t.Fatal("MAC accepted a domain with no interface")
+	}
+}
+
+func TestMAC_RefusesAValueThatIsNotAMAC(t *testing.T) {
+	t.Parallel()
+	fake := hostexec.NewFake()
+	fake.Respond("virsh --connect "+uri+" domiflist agent-01", hostexec.FakeResponse{
+		Stdout: " Interface   Type      Source    Model   MAC\n------------------------------------------------------------\n vnet0       network   default   virtio  not-a-mac\n",
+	})
+
+	if _, err := manager(fake).MAC(context.Background(), "agent-01"); err == nil {
+		t.Fatal("MAC accepted a value that is not a MAC address")
+	}
+}
+
 // virsh prints a blank line after the last name, which every caller of
 // ListNames would otherwise see as a domain named "". The fixture is what the
 // real tool emits, so the trailing newline being there is a fact rather than

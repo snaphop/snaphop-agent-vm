@@ -47,6 +47,24 @@ func ValidateVMName(name string) error {
 	}
 }
 
+// GuestUserPattern is a lowercase Linux account name. The guest user is placed
+// in an ssh destination, so a value that starts with a hyphen or carries shell
+// syntax is refused rather than escaped at the call.
+var GuestUserPattern = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+
+// ValidateGuestUser checks a guest login name against GuestUserPattern.
+func ValidateGuestUser(user string) error {
+	if GuestUserPattern.MatchString(user) {
+		return nil
+	}
+	return &ValidationError{
+		Field:  "guest user",
+		Value:  user,
+		Err:    fmt.Errorf("names must match %s", GuestUserPattern),
+		Remedy: "Use a lowercase Linux account name such as `agent`.",
+	}
+}
+
 // GitHubOrgPattern is GitHub's login shape for an organization: 1 to 39
 // letters, digits, and hyphens, not starting or ending with a hyphen. The
 // organization is placed in a gh api path, so it is checked here rather than
@@ -144,8 +162,8 @@ func (c *Config) validate() error {
 	if err := c.validateSwap(); err != nil {
 		return err
 	}
-	if c.GuestUser == "" {
-		return &ValidationError{Field: "guest user", Value: "", Err: fmt.Errorf("must not be empty")}
+	if err := ValidateGuestUser(c.GuestUser); err != nil {
+		return err
 	}
 	if c.NATNetwork == "" {
 		return &ValidationError{Field: "network.nat.name", Value: "", Err: fmt.Errorf("must not be empty")}

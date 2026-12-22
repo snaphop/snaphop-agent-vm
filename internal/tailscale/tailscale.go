@@ -8,6 +8,7 @@ package tailscale
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/snaphop/snaphop-agent-vm/internal/config"
+	"github.com/snaphop/snaphop-agent-vm/internal/hostexec"
 	"github.com/snaphop/snaphop-agent-vm/templates"
 )
 
@@ -82,6 +84,26 @@ type AuthKey struct {
 
 func (k AuthKey) String() string   { return "tailscale-auth-key" }
 func (k AuthKey) GoString() string { return "tailscale-auth-key" }
+
+// Redact replaces the key in s. An empty key replaces nothing: replacing the
+// empty string would rewrite every boundary.
+func (k AuthKey) Redact(s string) string {
+	if k.raw == "" || s == "" {
+		return s
+	}
+	return strings.ReplaceAll(s, k.raw, "tailscale-auth-key")
+}
+
+// RedactError removes the key from a tool failure's stderr. The guest join
+// script receives the key on stdin and can echo it, and ToolError.Error
+// includes that stderr. The raw key stays unexported.
+func (k AuthKey) RedactError(err error) error {
+	var toolErr *hostexec.ToolError
+	if errors.As(err, &toolErr) {
+		toolErr.Stderr = k.Redact(toolErr.Stderr)
+	}
+	return err
+}
 
 // Reader is the key as the guest's `up` command must receive it: on stdin,
 // with no trailing commentary.

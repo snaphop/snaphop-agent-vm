@@ -646,6 +646,7 @@ func (a *App) buildVM(ctx context.Context, req createRequest, rollback *createRo
 		return nil, err
 	}
 	rollback.directory = vm.Paths.Dir
+	rollback.overlay = vm.Paths.Overlay
 
 	userData, err := guestinit.Generate(req.userData)
 	if err != nil {
@@ -679,11 +680,20 @@ func (a *App) buildVM(ctx context.Context, req createRequest, rollback *createRo
 	if err := store.WriteFile(vm.Paths.SeedImage, nil, userDataPerm); err != nil {
 		return nil, err
 	}
+	// Host tools follow a symlink, including a dangling one. Resolve first so
+	// a leftover link cannot make virt-make-fs or qemu-img write outside the
+	// state directory (SECURITY.md).
+	if err := containPaths(store, vm.Paths.SeedDir, vm.Paths.SeedImage); err != nil {
+		return nil, err
+	}
 	if err := req.manager.CreateSeed(ctx, vm.Paths.SeedDir, vm.Paths.SeedImage); err != nil {
 		return nil, err
 	}
 
 	a.out.Progress("Creating root disk overlay (%s)\n", cfg.Disk.Human())
+	if err := containPaths(store, vm.BaseImage.Path, vm.Paths.Overlay); err != nil {
+		return nil, err
+	}
 	if err := req.manager.CreateOverlay(ctx, vm.BaseImage.Path, vm.Paths.Overlay, cfg.Disk); err != nil {
 		return nil, err
 	}
@@ -700,6 +710,12 @@ func (a *App) buildVM(ctx context.Context, req createRequest, rollback *createRo
 		return nil, err
 	}
 
+	kernelPath := store.KernelPath(req.manifest.Distro, req.manifest.Tag)
+	initrdPath := store.InitrdPath(req.manifest.Distro, req.manifest.Tag)
+	if err := containPaths(store, vm.Paths.Overlay, vm.Paths.SeedImage, vm.Paths.ConsoleLog, kernelPath, initrdPath); err != nil {
+		return nil, err
+	}
+
 	a.out.Progress("Defining and starting domain %s\n", name)
 	rollback.domainAttempted = true
 	argv, err := req.manager.Create(ctx, domain.CreateOptions{
@@ -710,8 +726,8 @@ func (a *App) buildVM(ctx context.Context, req createRequest, rollback *createRo
 		Memory:         cfg.Memory,
 		MaxMemory:      cfg.MaxMemory,
 		OverlayPath:    vm.Paths.Overlay,
-		KernelPath:     store.KernelPath(req.manifest.Distro, req.manifest.Tag),
-		InitrdPath:     store.InitrdPath(req.manifest.Distro, req.manifest.Tag),
+		KernelPath:     kernelPath,
+		InitrdPath:     initrdPath,
 		KernelCmdline:  req.manifest.KernelCmdline,
 		SeedImagePath:  vm.Paths.SeedImage,
 		Network:        cfg.Network,
@@ -937,6 +953,19 @@ type createRollback struct {
 	domainAttempted bool
 	domainDefined   bool
 	directory       string
+	overlay         string
+}
+
+// containPaths refuses a host-tool path that resolves outside the state
+// directory, including through a dangling symlink. qemu-img, virt-make-fs,
+// virt-install, and QEMU follow such a link and would otherwise write there.
+func containPaths(store *state.Store, paths ...string) error {
+	for _, path := range paths {
+		if _, err := store.Resolve(path); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // rollbackTimeout bounds the whole rollback once it no longer follows the
@@ -956,14 +985,7 @@ func (r *createRollback) undo(ctx context.Context, cause error) error {
 	case r.domainAttempted && !r.domainDefined:
 		remaining = append(remaining, r.undoUnconfirmedDomain(ctx)...)
 	case r.domainDefined:
-		// The domain is running: virt-install started it. Powering it off
-		// first is what makes undefine succeed on a live domain.
-		if err := r.manager.ForceOff(ctx, r.name); err != nil {
-			remaining = append(remaining, fmt.Sprintf("domain %s could not be powered off: %v", r.name, err))
-		}
-		if err := r.manager.Undefine(ctx, r.name); err != nil {
-			remaining = append(remaining, fmt.Sprintf("libvirt domain %s: %v", r.name, err))
-		}
+		remaining = append(remaining, r.undoOwnedDomain(ctx)...)
 	}
 	if r.directory != "" {
 		// Store.Remove refuses any path that does not resolve inside the state
@@ -984,8 +1006,9 @@ func (r *createRollback) undo(ctx context.Context, cause error) error {
 }
 
 // undoUnconfirmedDomain removes a domain a failed virt-install may have left.
-// The name was checked free under the VM lock before virt-install ran, so a
-// domain by this name now is this create's own and is safe to remove.
+// The name was free when create started, but the image lookup can take long
+// enough for another tool to define a domain of the same name. Only a domain
+// whose disk is this VM's overlay is ours to remove.
 func (r *createRollback) undoUnconfirmedDomain(ctx context.Context) []string {
 	current, err := r.manager.State(ctx, r.name)
 	if err != nil {
@@ -994,16 +1017,50 @@ func (r *createRollback) undoUnconfirmedDomain(ctx context.Context) []string {
 	if current == domain.StateMissing {
 		return nil
 	}
+	return r.undoOwnedDomain(ctx)
+}
+
+// undoOwnedDomain powers off and undefines the domain only when its disk is
+// the overlay this create wrote. A domain that merely shares the name is left
+// alone and reported.
+func (r *createRollback) undoOwnedDomain(ctx context.Context) []string {
+	owned, disks, err := r.ownsDomain(ctx)
+	if err != nil {
+		return []string{fmt.Sprintf("libvirt domain %s may have been defined, and its disks could not be read: %v", r.name, err)}
+	}
+	if !owned {
+		return []string{fmt.Sprintf("libvirt domain %s is not this VM's (its disks are %v); refusing to undefine a domain this create did not define", r.name, disks)}
+	}
+
+	// Powering it off first is what makes undefine succeed on a live domain.
+	// A domain that is already gone is reported by undefine, not guessed at
+	// from a name list the fake host may not have updated.
 	var remaining []string
-	if current != domain.StateShutOff {
-		if err := r.manager.ForceOff(ctx, r.name); err != nil {
-			remaining = append(remaining, fmt.Sprintf("domain %s could not be powered off: %v", r.name, err))
-		}
+	if err := r.manager.ForceOff(ctx, r.name); err != nil {
+		remaining = append(remaining, fmt.Sprintf("domain %s could not be powered off: %v", r.name, err))
 	}
 	if err := r.manager.Undefine(ctx, r.name); err != nil {
 		remaining = append(remaining, fmt.Sprintf("libvirt domain %s: %v", r.name, err))
 	}
 	return remaining
+}
+
+// ownsDomain reports whether the named domain's disks include this create's
+// overlay. The name alone is not proof: another tool may have defined it.
+func (r *createRollback) ownsDomain(ctx context.Context) (bool, []string, error) {
+	if r.overlay == "" {
+		return false, nil, fmt.Errorf("this create has no overlay to recognize the domain by")
+	}
+	disks, err := r.manager.DiskPaths(ctx, r.name)
+	if err != nil {
+		return false, nil, err
+	}
+	for _, disk := range disks {
+		if disk == r.overlay {
+			return true, disks, nil
+		}
+	}
+	return false, disks, nil
 }
 
 // printCreatePlan prints what a create would run and write. Like the image

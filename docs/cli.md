@@ -1485,7 +1485,10 @@ has already defined the domain, and a create interrupted with Ctrl-C or
 `SIGTERM`: the cleanup still runs. Whenever the cleanup leaves anything behind,
 `create` exits `7` and lists it, whatever the original failure was.
 `virsh undefine` is never given `--remove-all-storage`; the tool deletes its own
-files after verifying they are inside the state directory.
+files after verifying they are inside the state directory. Rollback undefines
+a domain only when that domain's disk is this VM's overlay. A domain that
+appeared under the same name and is not this VM's is left in place, and
+`create` exits `7`.
 
 #### Hardware identity
 
@@ -2414,8 +2417,8 @@ table below is the summary.
 | `create` | `find /boot -maxdepth 1 -name vmlinuz-* -print` and `test -r` of each versioned kernel (skipped under `--dry-run` and when `appliance_kernel` is set; an unreadable kernel exits 3 before a VM directory exists), then `virt-make-fs --type=vfat --label=cidata` (the cloud-init seed), `qemu-img create`, `virsh net-list`/`net-define`/`net-start`/`net-autostart` (autostart only for a network it defined), `virsh net-dumpxml` (an existing network must forward by NAT), `ip -d -json link` (bridge mode), `virsh capabilities`, `virt-install --import --boot kernel=…,initrd=… --disk …seed.img,bus=virtio,readonly=on --sysinfo type=smbios,…` (on x86, also `--cpu host-passthrough,-hypervisor` and `--features kvm.hidden.state=on`; the `--network` value carries a locally administered `mac=`; `--xml ./devices/interface/rom/@enabled=no` so QEMU does not load a virtio option ROM), `virsh domifaddr` (and `virsh net-dhcp-leases` when a NAT guest has more than one lease for its MAC), `virsh domiflist`, `virsh dumpxml`, `ssh` (readiness probe; `virsh domifaddr` and, when a NAT guest has more than one lease, `virsh net-dhcp-leases` are read again before each probe), then the guest commands listed for `update` (skipped with `--no-update` or `--wait-for-ssh 0`) |
 | `list` / `info` | `virsh list --all --name`, `virsh domstate`, `virsh domifaddr` (and `virsh net-dhcp-leases` when a NAT guest has more than one lease for its MAC), `qemu-img info -U --output=json` (`info` only) |
 | `start` / `stop` / `restart` | `virsh start`, `virsh shutdown`, `virsh destroy` (for `--force`). `start` and `restart` of a VM with a recorded Pi-hole name also call the same Pi-hole HTTP API as `create --pihole` when libvirt reports a different address. `stop` does not call Pi-hole |
-| `ssh` | `virsh domstate`, `virsh domifaddr` (and `virsh net-dhcp-leases` when a NAT guest has more than one lease for its MAC), then `ssh` |
-| `update` | `virsh domstate`, `virsh domifaddr` (and `virsh net-dhcp-leases` when a NAT guest has more than one lease for its MAC), then one `ssh <guest> …` per step: the guest family's package manager (`apt-get`, `dnf`, or `pacman`), then `mkdir -p` (root's mise temporary directory), `mise`, `find`/`chown -h` (the shared store's selector symlinks, handed to the guest user), `codex`, and `rustup`, and on a runner guest `chown` (the Rust toolchain, handed back to `github-runner`) and `agent-vm-runner-go`, each preceded by an `ssh <guest> command -v <tool>` probe and run under `sudo -n` where it needs root |
+| `ssh` | `virsh domstate`, `virsh domifaddr` (and `virsh net-dhcp-leases` when a NAT guest has more than one lease for its MAC), then `ssh -- <user>@<address>` |
+| `update` | `virsh domstate`, `virsh domifaddr` (and `virsh net-dhcp-leases` when a NAT guest has more than one lease for its MAC), then one `ssh -- <guest> …` per step: the guest family's package manager (`apt-get`, `dnf`, or `pacman`), then `mkdir -p` (root's mise temporary directory), `mise`, `find`/`chown -h` (the shared store's selector symlinks, handed to the guest user), `codex`, and `rustup`, and on a runner guest `chown` (the Rust toolchain, handed back to `github-runner`) and `agent-vm-runner-go`, each preceded by an `ssh <guest> command -v <tool>` probe and run under `sudo -n` where it needs root |
 | `console` | `virsh domstate`, then `virsh console` |
 | `destroy` | `virsh domblklist` (to confirm the domain is the one recorded here), `virsh shutdown` or `virsh destroy`, `virsh undefine` (never `--remove-all-storage`), then file removal inside the state directory |
 | `completion` / `__complete` | none with a local libvirt URI — completion reads the state directory and spawns no process; with `qemu+ssh://…`, reading the state directory runs `ssh` and read-only commands such as `find`, `cat`, `test`, and `readlink` on the hypervisor on each Tab |
@@ -2483,10 +2486,11 @@ operate on a version it does not understand and says what to rebuild instead of
 guessing. Both are at version `1`.
 
 A `vm.json` is also refused (exit `1`) when its `name` differs from the
-directory it is in, when `paths.dir` is not exactly that directory, or when any
-other recorded path lies outside it: commands act on those paths, and
-`destroy` deletes `paths.dir`, so a corrupted or hand-edited record is never
-trusted to point elsewhere.
+directory it is in, when `paths.dir` is not exactly that directory, when any
+other recorded path lies outside it, or when `guest.user` is not a lowercase
+Linux account name: commands act on those paths, `destroy` deletes
+`paths.dir`, and `ssh` uses `guest.user`, so a corrupted or hand-edited
+record is never trusted to point elsewhere or to name an ssh option.
 
 ## Stored Records
 
@@ -2553,7 +2557,7 @@ answer that goes stale.
 | `baseImage` | The image the overlay is backed by, **by digest as well as by name** — a tag can be rebuilt, a digest cannot. `path` is the backing file. |
 | `resources` | What the domain was defined with. `memory` and `disk` are size strings (`4G`, `50G`), not byte counts. `maxMemory` is present only for a VM created with `--max-memory`, and is the ceiling its `virtio-mem` device can grow it to. `swap` is present only for a VM created with a swap size, and is that size; the file is `/swapfile`. Absent means no swap file, including records written before the field existed. `schemaVersion` stays 1. |
 | `network` | `mode` is `nat` or `bridge`; `name` is the libvirt network in NAT mode, `bridge` the host interface in bridge mode, and `mac` is what libvirt allocated. Recorded so exposure stays auditable after the fact. |
-| `guest.user` | The account to SSH in as. |
+| `guest.user` | The account to SSH in as. A lowercase Linux account name. |
 | `guest.sshKeyPaths` | Paths of the **public** keys that were authorized; their contents are not stored in this field. |
 | `guest.githubKey` | Present only for a VM created with `--github-ssh-key`: `id`, `title`, `publicKey`, `addedAt`. The `id` is what `destroy --github-ssh-key` removes the key by. |
 | `tailscale` | Present only for a VM created with `--tailscale` or `--tailscale-auth-key-file`: `hostname`, and, when set, `loginServer`, `advertiseTags`, `ephemeral`, `ssh`, and `ipv4`. The auth key and the path of its file are not stored. `ipv4` is the address the guest reported and is not an SSH destination. Absent on every other VM, including records written before this field existed. `schemaVersion` stays 1. |

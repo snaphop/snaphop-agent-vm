@@ -224,6 +224,9 @@ func (s *Store) SaveVM(vm *VM) error {
 	if err := config.ValidateVMName(vm.Name); err != nil {
 		return err
 	}
+	if err := config.ValidateGuestUser(vm.Guest.User); err != nil {
+		return err
+	}
 	vm.SchemaVersion = VMSchemaVersion
 
 	data, err := json.MarshalIndent(vm, "", "  ")
@@ -271,6 +274,9 @@ func (s *Store) LoadVM(name string) (*VM, error) {
 	}
 	if err := s.checkRecord(path, name, &vm); err != nil {
 		return nil, err
+	}
+	if err := config.ValidateGuestUser(vm.Guest.User); err != nil {
+		return nil, &RecordError{File: path, Field: "guest.user", Found: vm.Guest.User, Wanted: "a lowercase Linux account name"}
 	}
 	return &vm, nil
 }

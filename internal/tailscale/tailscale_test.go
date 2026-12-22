@@ -1,12 +1,15 @@
 package tailscale
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/snaphop/snaphop-agent-vm/internal/hostexec"
 )
 
 const canaryKey = "tskey-auth-test-CANARYKEY1234567890"
@@ -37,6 +40,15 @@ func TestReadAuthKey_AcceptsOneLineAndRedactsIt(t *testing.T) {
 	stdin := string(stdinBytes)
 	if stdin != canaryKey {
 		t.Fatalf("stdin = %q, want the trimmed key", stdin)
+	}
+
+	redacted := key.RedactError(&hostexec.ToolError{Tool: "ssh", Stderr: "join failed: " + canaryKey})
+	if strings.Contains(redacted.Error(), canaryKey) {
+		t.Fatalf("RedactError left the key in %q", redacted.Error())
+	}
+	var toolErr *hostexec.ToolError
+	if !errors.As(redacted, &toolErr) {
+		t.Fatalf("RedactError = %T, want the original tool error", redacted)
 	}
 }
 

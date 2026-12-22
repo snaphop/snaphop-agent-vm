@@ -7,6 +7,20 @@ import (
 	"testing"
 )
 
+func TestValidateGuestUser(t *testing.T) {
+	t.Parallel()
+	for _, user := range []string{"agent", "root", "_svc", "a"} {
+		if err := ValidateGuestUser(user); err != nil {
+			t.Errorf("ValidateGuestUser(%q) = %v, want nil", user, err)
+		}
+	}
+	for _, user := range []string{"", "-oProxyCommand=id", "Agent", "agent.user", "agent user"} {
+		if err := ValidateGuestUser(user); err == nil {
+			t.Errorf("ValidateGuestUser(%q) = nil, want an error", user)
+		}
+	}
+}
+
 func TestValidateVMName(t *testing.T) {
 	t.Parallel()
 	valid := []string{"agent-01", "vm", "a0", "agent-vm-test-run-1", strings.Repeat("a", 32)}

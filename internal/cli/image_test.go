@@ -307,6 +307,7 @@ func TestImageRm_RefusesWhileAVMDependsOnTheImage(t *testing.T) {
 	store := cachedImage(t, dir)
 
 	vm := store.NewVM("agent-01")
+	vm.Guest.User = "agent"
 	vm.BaseImage = state.BaseImageRef{Distro: "ubuntu", Tag: "26.04"}
 	if err := store.SaveVM(vm); err != nil {
 		t.Fatalf("SaveVM: %v", err)
