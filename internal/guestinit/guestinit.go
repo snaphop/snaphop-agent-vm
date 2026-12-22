@@ -91,8 +91,6 @@ type Options struct {
 	GitDomain string
 }
 
-var userNamePattern = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
-
 var userDataTemplate = template.Must(template.New("user-data.tmpl").
 	Funcs(template.FuncMap{"yaml": yamlString, "indent": indentLines}).
 	ParseFS(templates.FS, "cloud-init/user-data.tmpl"))
@@ -306,12 +304,8 @@ func (o Options) validate() error {
 	if err := config.ValidateVMName(o.Hostname); err != nil {
 		return err
 	}
-	if !userNamePattern.MatchString(o.User) {
-		return &config.ValidationError{
-			Field: "guest user", Value: o.User,
-			Err:    fmt.Errorf("names must match %s", userNamePattern),
-			Remedy: "Use a lowercase Linux account name such as `agent`.",
-		}
+	if err := config.ValidateGuestUser(o.User); err != nil {
+		return err
 	}
 	if len(o.SSHAuthorizedKeys) == 0 {
 		// A guest with no authorized key accepts no logins at all, and the

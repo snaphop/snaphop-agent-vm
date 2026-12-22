@@ -6,6 +6,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/snaphop/snaphop-agent-vm/internal/config"
 	"github.com/snaphop/snaphop-agent-vm/internal/hostexec"
 )
 
@@ -49,8 +50,8 @@ type SSHOptions struct {
 // in the default NAT mode, where the network is host-local; on a bridge, the
 // guest shares the operator's LAN and this is weaker (SECURITY.md).
 func SSHCommand(opts SSHOptions) (hostexec.Command, error) {
-	if opts.User == "" {
-		return hostexec.Command{}, fmt.Errorf("ssh needs a guest user")
+	if err := config.ValidateGuestUser(opts.User); err != nil {
+		return hostexec.Command{}, err
 	}
 	if err := ValidateAddress(opts.Address); err != nil {
 		return hostexec.Command{}, err
@@ -86,7 +87,10 @@ func SSHCommand(opts SSHOptions) (hostexec.Command, error) {
 		// the right one.
 		args = append(args, "-i", opts.IdentityFile, "-o", "IdentitiesOnly=yes")
 	}
-	args = append(args, opts.User+"@"+opts.Address)
+	// `--` ends ssh's own options. A destination is a validated user and a
+	// bare IP, and the terminator keeps a later change from letting either
+	// be read as an ssh flag (SECURITY.md).
+	args = append(args, "--", opts.User+"@"+opts.Address)
 	args = append(args, opts.Command...)
 
 	return hostexec.Command{

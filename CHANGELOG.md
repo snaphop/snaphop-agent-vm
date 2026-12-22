@@ -144,6 +144,21 @@ migration or rebuild step a user has to take.
 
 ### Fixed
 
+- `create` rollback no longer undefines a libvirt domain that only shares the
+  VM's name. After a failed `virt-install`, the domain is removed only when
+  its disk is this VM's overlay. A domain another tool defined in the
+  meantime is left in place and named in the error.
+- Disk, seed, console, and image-build paths are resolved inside the state
+  directory before `qemu-img`, `virt-make-fs`, `virt-install`, `podman`,
+  `virt-copy-out`, or `zstd` writes them. A leftover symlink that points
+  outside the state directory is refused instead of followed.
+- A failed image build that cannot remove its workspace now exits `7` and
+  names the leftover directory, including under `--quiet`.
+- A Tailscale join failure no longer prints the auth key when the guest
+  writes that key to stderr.
+- `vm.json` is refused when `guest.user` is not a lowercase Linux account
+  name, and `ssh` is invoked with `--` before the destination so a recorded
+  user cannot be read as an ssh option.
 - On the full images (`ubuntu`, `fedora`, `arch`), the login user and every
   other interactive account can install a Rust toolchain without `sudo`.
   Before this, `cargo` in a project that pins a toolchain in

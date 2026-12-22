@@ -112,7 +112,7 @@ func (a *App) joinTailscale(ctx context.Context, req createRequest, vm *state.VM
 	a.out.Progress("Joining %s to Tailscale as %s\n", vm.Name, join.opts.Hostname)
 	res, err := a.runGuest(ctx, vm, address, tailscale.UpCommand(join.opts), join.key.Reader(), tailscale.UpTimeout)
 	if err != nil {
-		return tailscaleKept(vm.Name, fmt.Errorf("joining %s to Tailscale: %w", vm.Name, err))
+		return tailscaleKept(vm.Name, fmt.Errorf("joining %s to Tailscale: %w", vm.Name, join.key.RedactError(err)))
 	}
 
 	vm.Tailscale = &state.VMTailscale{

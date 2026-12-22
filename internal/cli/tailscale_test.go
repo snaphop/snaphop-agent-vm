@@ -450,7 +450,7 @@ func TestCreate_TailscaleUpFailureKeepsTheVMAndTheKeyOutOfTheError(t *testing.T)
 	fake := createHost(t)
 	fake.MatchFunc = func(c hostexec.Command) (hostexec.FakeResponse, bool) {
 		if isTailscaleUp(c) {
-			return hostexec.FakeResponse{ExitCode: 1, Stderr: "tailscale: authentication failed\n"}, true
+			return hostexec.FakeResponse{ExitCode: 1, Stderr: "tailscale: authentication failed for " + tailscaleCanary + "\n"}, true
 		}
 		return hostexec.FakeResponse{}, false
 	}

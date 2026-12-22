@@ -191,7 +191,17 @@ func (b *Builder) Build(ctx context.Context, opts BuildOptions) (built *state.Ma
 	defer func() {
 		if work.dir != "" {
 			if rmErr := b.Store.Remove(work.dir); rmErr != nil {
-				b.Logger.Warn("could not remove the build workspace", "dir", work.dir, "error", rmErr)
+				leftover := &CleanupError{
+					Operation: fmt.Sprintf("building base image %s:%s", name, tag),
+					Cause:     rmErr,
+					Remaining: []string{"build workspace " + work.dir},
+				}
+				if err == nil {
+					err = leftover
+					return
+				}
+				leftover.Cause = err
+				err = leftover
 			}
 		}
 	}()
@@ -357,11 +367,17 @@ func (b *Builder) buildInto(ctx context.Context, steps reporter, work *workspace
 		return nil, err
 	}
 	steps.at(stepExport)
+	if err := b.contain(work.tarPath); err != nil {
+		return nil, err
+	}
 	if err := b.export(ctx, localTag, work.tarPath); err != nil {
 		return nil, err
 	}
 
 	steps.at(stepDisk)
+	if err := b.contain(work.tarPath, work.diskPath); err != nil {
+		return nil, err
+	}
 	if err := b.makeDisk(ctx, work); err != nil {
 		return nil, err
 	}
@@ -371,10 +387,16 @@ func (b *Builder) buildInto(ctx context.Context, steps reporter, work *workspace
 		return nil, err
 	}
 	steps.at(stepBootArtifacts)
+	if err := b.contain(work.diskPath, work.dir); err != nil {
+		return nil, err
+	}
 	if err := b.extractBootArtifacts(ctx, work, d); err != nil {
 		return nil, err
 	}
 	steps.at(stepSysprep)
+	if err := b.contain(work.diskPath); err != nil {
+		return nil, err
+	}
 	if err := b.sysprep(ctx, work.diskPath); err != nil {
 		return nil, err
 	}
@@ -420,6 +442,37 @@ func (b *Builder) writeBuildContext(work *workspace, ref distro.Ref) (string, er
 		}
 	}
 	return path, nil
+}
+
+// CleanupError is a build that left host state behind. The CLI reports it as
+// exit 7 and lists what remains (SECURITY.md).
+type CleanupError struct {
+	Operation string
+	Cause     error
+	Remaining []string
+}
+
+func (e *CleanupError) Error() string {
+	msg := fmt.Sprintf("%s left host state behind: %v", e.Operation, e.Cause)
+	for _, item := range e.Remaining {
+		msg += "\n  still present: " + item
+	}
+	msg += "\n  Remove these by hand once you have looked at them."
+	return msg
+}
+
+func (e *CleanupError) Unwrap() error { return e.Cause }
+
+// contain refuses a host-tool path that resolves outside the state directory,
+// including through a dangling symlink. The tools that write disks, tarballs,
+// and kernels follow such a link.
+func (b *Builder) contain(paths ...string) error {
+	for _, path := range paths {
+		if _, err := b.Store.Resolve(path); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // makeDisk turns the exported root filesystem into a bootable qcow2. The image

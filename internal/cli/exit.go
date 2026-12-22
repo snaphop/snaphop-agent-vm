@@ -7,6 +7,7 @@ import (
 	"github.com/snaphop/snaphop-agent-vm/internal/config"
 	"github.com/snaphop/snaphop-agent-vm/internal/domain"
 	"github.com/snaphop/snaphop-agent-vm/internal/hostexec"
+	"github.com/snaphop/snaphop-agent-vm/internal/image"
 	"github.com/snaphop/snaphop-agent-vm/internal/network"
 	"github.com/snaphop/snaphop-agent-vm/internal/state"
 )
@@ -89,6 +90,10 @@ func exitCodeFor(err error) int {
 	// behind.
 	var cleanup *CleanupError
 	if errors.As(err, &cleanup) {
+		return ExitCleanup
+	}
+	var imageCleanup *image.CleanupError
+	if errors.As(err, &imageCleanup) {
 		return ExitCleanup
 	}
 

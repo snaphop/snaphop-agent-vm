@@ -12,6 +12,7 @@ import (
 
 	"github.com/snaphop/snaphop-agent-vm/internal/config"
 	"github.com/snaphop/snaphop-agent-vm/internal/hostexec"
+	"github.com/snaphop/snaphop-agent-vm/internal/image"
 	"github.com/snaphop/snaphop-agent-vm/internal/network"
 	"github.com/snaphop/snaphop-agent-vm/internal/state"
 )
@@ -179,6 +180,7 @@ func TestExitCodeFor_MapsErrorsToTheDocumentedCodes(t *testing.T) {
 		{"cleanup after a timeout", &CleanupError{Operation: "create", Cause: &hostexec.TimeoutError{Tool: "virsh"}}, ExitCleanup},
 		{"cleanup after bad input", &CleanupError{Operation: "create", Cause: &config.ValidationError{Field: "cloud-init", Value: "x", Err: errors.New("bad")}}, ExitCleanup},
 		{"cleanup after a missing tool", &CleanupError{Operation: "create", Cause: &hostexec.NotFoundError{Tool: "virt-make-fs"}}, ExitCleanup},
+		{"image cleanup incomplete", &image.CleanupError{Operation: "image build", Cause: errors.New("remove failed")}, ExitCleanup},
 		{"explicit code", &ExitError{Code: ExitTimeout, Err: errors.New("guest never came up")}, ExitTimeout},
 	}
 	for _, tt := range tests {

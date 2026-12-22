@@ -429,9 +429,13 @@ func (m *Manager) MAC(ctx context.Context, name string) (string, error) {
 		return "", fmt.Errorf("reading the interfaces of the %s domain: %w", name, err)
 	}
 	if len(rows) == 0 {
-		return "", nil
+		return "", fmt.Errorf("the %s domain has no network interface", name)
 	}
-	return rows[0][4], nil
+	mac := rows[0][4]
+	if _, err := net.ParseMAC(mac); err != nil {
+		return "", fmt.Errorf("libvirt reported %q as the MAC of the %s domain, which is not a MAC address", mac, name)
+	}
+	return mac, nil
 }
 
 // DiskPaths returns the host files a domain's disks are backed by.

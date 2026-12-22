@@ -326,6 +326,7 @@ func TestLoadVM_RefusesARecordThatDoesNotMatchItsDirectory(t *testing.T) {
 		}},
 		{"console log is elsewhere", "paths.consoleLog", func(_ *Store, vm *VM) { vm.Paths.ConsoleLog = "/etc/shadow" }},
 		{"user-data is the directory itself", "paths.userData", func(store *Store, vm *VM) { vm.Paths.UserData = store.VMDir("agent-01") }},
+		{"guest user is an ssh option", "guest.user", func(_ *Store, vm *VM) { vm.Guest.User = "-oProxyCommand=id" }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

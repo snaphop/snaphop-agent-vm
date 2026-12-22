@@ -34,8 +34,8 @@ func TestSSH_ExecsSSHToTheGuestAsTheGuestUser(t *testing.T) {
 	if !strings.HasPrefix(argv, "ssh ") {
 		t.Errorf("did not exec ssh: %s", argv)
 	}
-	if !strings.Contains(argv, "agent@192.168.122.3") {
-		t.Errorf("ssh was not pointed at the guest user and address: %s", argv)
+	if !strings.Contains(argv, "-- agent@192.168.122.3") {
+		t.Errorf("ssh was not pointed at the guest user and address after --: %s", argv)
 	}
 	// An interactive session must be able to prompt — for a passphrase, or to
 	// answer sudo — so BatchMode is not forced on it.

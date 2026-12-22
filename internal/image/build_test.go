@@ -469,6 +469,7 @@ func TestRemove_RefusesWhileAVMStillUsesTheImage(t *testing.T) {
 	}
 
 	vm := store.NewVM("agent-01")
+	vm.Guest.User = "agent"
 	vm.BaseImage = state.BaseImageRef{Distro: "ubuntu", Tag: "26.04"}
 	if err := store.SaveVM(vm); err != nil {
 		t.Fatalf("SaveVM: %v", err)
@@ -538,6 +539,7 @@ func TestBuild_ForceRefusesToReplaceAnImageAVMDependsOn(t *testing.T) {
 		t.Fatalf("Build: %v", err)
 	}
 	vm := store.NewVM("agent-01")
+	vm.Guest.User = "agent"
 	vm.BaseImage = state.BaseImageRef{Distro: "ubuntu", Tag: "26.04"}
 	if err := store.SaveVM(vm); err != nil {
 		t.Fatalf("SaveVM: %v", err)

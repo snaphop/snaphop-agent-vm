@@ -186,6 +186,9 @@ func (b *Builder) decompressZstdKernel(ctx context.Context, dir, kernelPath stri
 		}
 	}()
 
+	if err := b.contain(payloadPath, unpacked, kernelPath); err != nil {
+		return err
+	}
 	if _, err := b.run(ctx, hostexec.Command{
 		Name: "zstd",
 		Args: []string{
